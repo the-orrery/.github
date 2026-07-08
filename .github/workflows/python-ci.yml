@@ -21,7 +21,7 @@ on:
         default: "0.15.16"
       pyrefly-version:
         type: string
-        default: "1.0.0"
+        default: "1.1.1"
       private-deps:
         # set true for repos with private the-orrery git deps (needs ORRERY_CI_* secrets + caller `secrets: inherit`)
         type: boolean
