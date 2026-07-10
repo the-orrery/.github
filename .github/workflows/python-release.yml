@@ -90,11 +90,15 @@ jobs:
           ARCH: ${{ matrix.arch }}
         run: |
           found=0
-          for binary in release/*-"${PLATFORM}"-"${ARCH}"; do
-            [ -f "$binary" ] || continue
+          for archive in release/*-"${PLATFORM}"-"${ARCH}".tar.gz; do
+            [ -f "$archive" ] || continue
             found=1
-            chmod +x "$binary"
-            "$binary" --help >/dev/null
+            name="$(basename "$archive" "-${PLATFORM}-${ARCH}.tar.gz")"
+            unpack="${RUNNER_TEMP}/smoke-${name}"
+            mkdir -p "$unpack"
+            tar -xzf "$archive" -C "$unpack"
+            test -x "$unpack/$name/$name"
+            "$unpack/$name/$name" --help >/dev/null
           done
           [ "$found" -eq 1 ] || { echo "no packaged entrypoints found" >&2; exit 1; }
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
@@ -174,8 +178,10 @@ jobs:
           PLATFORM: ${{ matrix.platform }}
           ARCH: ${{ matrix.arch }}
         run: |
-          updater="package/orrery-upgrade-${PLATFORM}-${ARCH}"
-          chmod +x "$updater"
+          archive="package/orrery-upgrade-${PLATFORM}-${ARCH}.tar.gz"
+          mkdir -p package/updater
+          tar -xzf "$archive" -C package/updater
+          updater="package/updater/orrery-upgrade/orrery-upgrade"
           install_dir="${RUNNER_TEMP}/orrery-fleet"
           "$updater" --apply --bin-dir "$install_dir"
           "$updater" --verify --bin-dir "$install_dir"
