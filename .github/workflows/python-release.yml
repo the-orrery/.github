@@ -101,6 +101,61 @@ jobs:
             "$unpack/$name/$name" --help >/dev/null
           done
           [ "$found" -eq 1 ] || { echo "no packaged entrypoints found" >&2; exit 1; }
+      - name: Benchmark packaged entrypoints
+        env:
+          PLATFORM: ${{ matrix.platform }}
+          ARCH: ${{ matrix.arch }}
+          ORRERY_RELEASE_HELP_MAX_SECONDS: "5"
+        run: |
+          uv run --no-project --python 3.12 python - <<'PY'
+          import os
+          import subprocess
+          import tarfile
+          import tempfile
+          import time
+          from pathlib import Path
+
+          platform = os.environ["PLATFORM"]
+          arch = os.environ["ARCH"]
+          limit = float(os.environ["ORRERY_RELEASE_HELP_MAX_SECONDS"])
+          archives = sorted(Path("release").glob(f"*-{platform}-{arch}.tar.gz"))
+          if not archives:
+              raise SystemExit("no packaged entrypoints found")
+
+          failures: list[str] = []
+          for archive in archives:
+              name = archive.name.removesuffix(f"-{platform}-{arch}.tar.gz")
+              with tempfile.TemporaryDirectory(prefix=f"orrery-perf-{name}-") as root:
+                  with tarfile.open(archive, "r:gz") as bundle:
+                      bundle.extractall(root, filter="data")
+                  entrypoint = Path(root, name, name)
+                  if not entrypoint.is_file() or not os.access(entrypoint, os.X_OK):
+                      failures.append(f"{archive}: missing executable payload")
+                      continue
+                  for attempt in range(1, 4):
+                      started = time.perf_counter()
+                      completed = subprocess.run(
+                          [str(entrypoint), "--help"],
+                          check=False,
+                          stdout=subprocess.DEVNULL,
+                          stderr=subprocess.PIPE,
+                          text=True,
+                      )
+                      elapsed = time.perf_counter() - started
+                      print(f"{name}: help attempt {attempt}: {elapsed:.3f}s")
+                      if completed.returncode != 0:
+                          failures.append(
+                              f"{name}: --help exited {completed.returncode}: "
+                              f"{completed.stderr.strip()}"
+                          )
+                      elif elapsed > limit:
+                          failures.append(
+                              f"{name}: --help attempt {attempt} took {elapsed:.3f}s "
+                              f"(budget {limit:.3f}s)"
+                          )
+          if failures:
+              raise SystemExit("\n".join(failures))
+          PY
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: ${{ needs.metadata.outputs.project }}-${{ matrix.platform }}-${{ matrix.arch }}
